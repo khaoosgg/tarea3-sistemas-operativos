@@ -20,6 +20,10 @@ public:
     double getUtilizationPercent() const;
     int getLargestFreeContiguousRun() const;
     double getExternalFragmentationPercent() const;
+    double getFreeSpaceDispersionPercent() const;
+    int getFreeHoleCount() const;
+    SpaceStats getSpaceStats() const;
+    double getTheoreticalAverageAccesses() const;
     AllocationType getMechanism() const;
 
     std::size_t getActiveFileCount() const;
@@ -32,6 +36,7 @@ private:
     CreateResult allocateLinked(long long size_bytes);
     CreateResult allocateIndexed(long long size_bytes);
 
+    long long accessCostSum(const FileRecord& file) const;
     int findContiguousHole(int blocks_needed) const;
     std::vector<int> findFreeBlocks(int count) const;
 
@@ -40,6 +45,10 @@ private:
     int total_blocks_;
     int free_blocks_;
     int next_file_id_;
+
+    // Acumulado del costo de localizar cada bloque de cada archivo creado
+    long long access_cost_sum_;
+    long long access_blocks_counted_;
 
     std::vector<Block> blocks_;
     std::vector<FileRecord> files_;

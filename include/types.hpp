@@ -61,6 +61,14 @@ struct DeleteResult {
     int freed_blocks = 0;
 };
 
+// Desglose del espacio ocupado (en bytes) por los archivos activos.
+struct SpaceStats {
+    long long allocated_bytes = 0;     // Bloques ocupados * tamano de bloque
+    long long data_bytes = 0;          // Bytes reales de los archivos
+    long long overhead_bytes = 0;      // Punteros (enlazada) o bloques indice (indexada)
+    long long internal_frag_bytes = 0; // Espacio sobrante en el ultimo bloque de cada archivo
+};
+
 struct AccessResult {
     bool success = false;
     int file_id = NO_FILE;

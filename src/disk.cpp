@@ -16,21 +16,57 @@ Disk::Disk(const SimulationConfig& config)
       total_blocks_(static_cast<int>((config.disk_size_mb * 1024LL) / config.block_size_kb)),
       free_blocks_(total_blocks_),
       next_file_id_(1),
+      access_cost_sum_(0),
+      access_blocks_counted_(0),
       blocks_(static_cast<std::size_t>(total_blocks_)) {}
 
 CreateResult Disk::createFile(long long size_bytes) {
     if (size_bytes <= 0) {
         return CreateResult{};
     }
+    CreateResult res;
     switch (config_.mechanism) {
         case AllocationType::CONTIGUOUS:
-            return allocateContiguous(size_bytes);
+            res = allocateContiguous(size_bytes);
+            break;
         case AllocationType::LINKED:
-            return allocateLinked(size_bytes);
+            res = allocateLinked(size_bytes);
+            break;
         case AllocationType::INDEXED:
-            return allocateIndexed(size_bytes);
+            res = allocateIndexed(size_bytes);
+            break;
     }
-    return CreateResult{};
+
+    // Registrar el costo de localizar cada uno de los bloques del archivo recien creado
+    if (res.success) {
+        const FileRecord& file = files_.back();
+        access_cost_sum_ += accessCostSum(file);
+        access_blocks_counted_ += static_cast<long long>(file.data_blocks.size());
+    }
+    return res;
+}
+
+// Suma de los accesos necesarios para llegar a CADA bloque logico del archivo:
+//  - Contigua: 1 acceso por bloque (direccion = inicio + k).
+//  - Enlazada: el bloque k exige recorrer k+1 bloques -> 1 + 2 + ... + n = n(n+1)/2.
+//  - Indexada: bloque indice i (0-based) + dato -> (i + 2) accesos por cada entrada de ese indice.
+long long Disk::accessCostSum(const FileRecord& file) const {
+    const long long n = static_cast<long long>(file.data_blocks.size());
+    switch (config_.mechanism) {
+        case AllocationType::CONTIGUOUS:
+            return n;
+        case AllocationType::LINKED:
+            return n * (n + 1) / 2;
+        case AllocationType::INDEXED: {
+            long long sum = 0;
+            for (std::size_t i = 0; i < file.index_blocks.size(); ++i) {
+                const Block& idx = blocks_[static_cast<std::size_t>(file.index_blocks[i])];
+                sum += static_cast<long long>(idx.index_entries.size()) * static_cast<long long>(i + 2);
+            }
+            return sum;
+        }
+    }
+    return 0;
 }
 
 CreateResult Disk::allocateContiguous(long long size_bytes) {
@@ -377,12 +413,67 @@ int Disk::getLargestFreeContiguousRun() const {
     return best;
 }
 
-double Disk::getExternalFragmentationPercent() const {
-    if (config_.mechanism != AllocationType::CONTIGUOUS || free_blocks_ == 0) {
+// Dispersion del espacio libre: (1 - mayor hueco / bloques libres) * 100.
+// 0% = todo el espacio libre esta en un solo hueco; cercano a 100% = muy fragmentado.
+// Se calcula para los 3 mecanismos para mantener un registro del estado del disco.
+double Disk::getFreeSpaceDispersionPercent() const {
+    if (free_blocks_ == 0) {
         return 0.0;
     }
     int largest_hole = getLargestFreeContiguousRun();
     return (1.0 - (static_cast<double>(largest_hole) / static_cast<double>(free_blocks_))) * 100.0;
+}
+
+// Fragmentacion externa EFECTIVA: espacio libre que no se puede usar por no ser contiguo.
+// Solo la asignacion contigua la sufre; en enlazada e indexada cualquier bloque libre sirve,
+// por lo que la fragmentacion externa efectiva es 0% aunque el espacio libre este disperso.
+double Disk::getExternalFragmentationPercent() const {
+    if (config_.mechanism != AllocationType::CONTIGUOUS) {
+        return 0.0;
+    }
+    return getFreeSpaceDispersionPercent();
+}
+
+int Disk::getFreeHoleCount() const {
+    int holes = 0;
+    bool in_hole = false;
+    for (int i = 0; i < total_blocks_; ++i) {
+        bool free_block = !blocks_[static_cast<std::size_t>(i)].occupied;
+        if (free_block && !in_hole) {
+            ++holes;
+        }
+        in_hole = free_block;
+    }
+    return holes;
+}
+
+SpaceStats Disk::getSpaceStats() const {
+    SpaceStats st;
+    for (const FileRecord& f : files_) {
+        long long data_blocks = static_cast<long long>(f.data_blocks.size());
+        long long index_blocks = static_cast<long long>(f.index_blocks.size());
+        long long overhead = 0;
+        if (config_.mechanism == AllocationType::LINKED) {
+            overhead = data_blocks * POINTER_SIZE_BYTES;  // 4 bytes de puntero por bloque
+        } else if (config_.mechanism == AllocationType::INDEXED) {
+            overhead = index_blocks * block_size_bytes_;  // bloques indice completos
+        }
+        long long allocated = (data_blocks + index_blocks) * block_size_bytes_;
+        st.allocated_bytes += allocated;
+        st.data_bytes += f.size_bytes;
+        st.overhead_bytes += overhead;
+        st.internal_frag_bytes += allocated - overhead - f.size_bytes;
+    }
+    return st;
+}
+
+// Promedio exacto de accesos para localizar un bloque, considerando TODOS los bloques
+// de TODOS los archivos creados durante la simulacion (no depende del azar de las muestras).
+double Disk::getTheoreticalAverageAccesses() const {
+    if (access_blocks_counted_ == 0) {
+        return 0.0;
+    }
+    return static_cast<double>(access_cost_sum_) / static_cast<double>(access_blocks_counted_);
 }
 
 AllocationType Disk::getMechanism() const {

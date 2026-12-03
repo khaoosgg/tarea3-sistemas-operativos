@@ -92,7 +92,8 @@ void Simulator::creatorLoop() {
             }
             std::cout << " | Inicio: " << res.start_block
                       << " | Uso: " << std::setprecision(1) << disk_.getUtilizationPercent() << "%"
-                      << " | Frag.Ext: " << disk_.getExternalFragmentationPercent() << "%\n"
+                      << " | Frag.Ext: " << disk_.getExternalFragmentationPercent() << "%"
+                      << " | Huecos libres: " << disk_.getFreeHoleCount() << "\n"
                       << std::flush;
         } else {
             running_ = false;
@@ -144,7 +145,8 @@ void Simulator::deleterLoop() {
                           << " | Bloques liberados: " << res.freed_blocks
                           << " | Libres: " << disk_.getFreeBlocks()
                           << " | Frag.Ext: " << std::fixed << std::setprecision(1)
-                          << disk_.getExternalFragmentationPercent() << "%\n"
+                          << disk_.getExternalFragmentationPercent() << "%"
+                          << " | Huecos libres: " << disk_.getFreeHoleCount() << "\n"
                           << std::flush;
             }
         } else {
@@ -209,34 +211,62 @@ void Simulator::printFinalStatistics() const {
         ? sum_ext_frag_ / static_cast<double>(frag_samples_)
         : 0.0;
 
-    std::cout << "\n========================================\n"
-              << "       ESTADISTICAS FINALES\n"
-              << "========================================\n"
+    const SpaceStats space = disk_.getSpaceStats();
+    const double disk_bytes = static_cast<double>(disk_.getTotalBlocks()) *
+                              static_cast<double>(disk_.getBlockSizeBytes());
+    auto kb = [](long long bytes) { return static_cast<double>(bytes) / 1024.0; };
+    auto pct = [disk_bytes](long long bytes) {
+        return disk_bytes > 0.0 ? static_cast<double>(bytes) * 100.0 / disk_bytes : 0.0;
+    };
+
+    std::cout << "\n========================================================\n"
+              << "                 ESTADISTICAS FINALES\n"
+              << "========================================================\n"
               << std::fixed << std::setprecision(2)
-              << "Duracion total            : " << elapsedSeconds() << " s\n"
-              << "Motivo de termino         : "
+              << "Duracion total               : " << elapsedSeconds() << " s\n"
+              << "Motivo de termino            : "
               << (stop_reason_ == FailReason::EXTERNAL_FRAGMENTATION
                       ? "Fragmentacion externa (sin hueco contiguo suficiente)"
                       : "Espacio insuficiente en disco")
               << "\n"
-              << "Archivo que fallo         : "
-              << (static_cast<double>(failed_file_size_bytes_) / 1024.0) << " KB\n"
-              << "----------------------------------------\n"
-              << "Utilizacion del disco     : " << disk_.getUtilizationPercent() << "% ("
-              << disk_.getOccupiedBlocks() << " / " << disk_.getTotalBlocks() << " bloques)\n"
-              << "Bloques libres finales    : " << disk_.getFreeBlocks() << "\n"
-              << "Archivos creados          : " << files_created_ << "\n"
-              << "Archivos eliminados       : " << files_deleted_ << "\n"
-              << "Archivos activos al final : " << disk_.getActiveFileCount() << "\n"
-              << "----------------------------------------\n"
-              << "Fragmentacion externa     : " << disk_.getExternalFragmentationPercent() << "% (final)\n"
-              << "Frag. externa promedio    : " << avg_frag << "%\n"
-              << "Frag. externa maxima      : " << max_ext_frag_ << "%\n";
-    if (disk_.getMechanism() == AllocationType::CONTIGUOUS) {
-        std::cout << "Mayor hueco contiguo libre: " << disk_.getLargestFreeContiguousRun() << " bloques\n";
+              << "Archivo que fallo            : " << kb(failed_file_size_bytes_) << " KB\n"
+              << "--------------------------------------------------------\n"
+              << "Archivos creados             : " << files_created_ << "\n"
+              << "Archivos eliminados          : " << files_deleted_ << "\n"
+              << "Archivos activos al final    : " << disk_.getActiveFileCount() << "\n"
+              << "--------------------------------------------------------\n"
+              << "UTILIZACION DEL DISCO\n"
+              << "Bloques ocupados             : " << disk_.getOccupiedBlocks() << " / "
+              << disk_.getTotalBlocks() << " (" << disk_.getUtilizationPercent() << "%)\n"
+              << "Bloques libres finales       : " << disk_.getFreeBlocks() << "\n"
+              << "Datos utiles de archivos     : " << kb(space.data_bytes) << " KB ("
+              << pct(space.data_bytes) << "% del disco)\n"
+              << "Overhead (punteros/indices)  : " << kb(space.overhead_bytes) << " KB ("
+              << pct(space.overhead_bytes) << "% del disco)\n"
+              << "Fragmentacion interna        : " << kb(space.internal_frag_bytes) << " KB ("
+              << pct(space.internal_frag_bytes) << "% del disco)\n"
+              << "--------------------------------------------------------\n"
+              << "FRAGMENTACION EXTERNA (1 - mayor hueco / bloques libres)\n"
+              << "Final                        : " << disk_.getExternalFragmentationPercent() << "%\n"
+              << "Promedio (" << std::setw(3) << frag_samples_ << " muestras)      : " << avg_frag << "%\n"
+              << "Maxima                       : " << max_ext_frag_ << "%\n"
+              << "Huecos libres                : " << disk_.getFreeHoleCount() << "\n"
+              << "Mayor hueco contiguo libre   : " << disk_.getLargestFreeContiguousRun() << " bloques\n"
+              << "Dispersion del espacio libre : " << disk_.getFreeSpaceDispersionPercent() << "%\n";
+    if (disk_.getMechanism() != AllocationType::CONTIGUOUS) {
+        std::cout << "  (En enlazada/indexada cualquier bloque libre sirve: la dispersion no\n"
+                  << "   impide asignar, por eso la fragmentacion externa efectiva es 0%.)\n";
     }
-    std::cout << "----------------------------------------\n"
-              << "Accesos simulados         : " << total_access_ops_ << "\n"
-              << "Promedio accesos / bloque : " << avg_accesses << "\n"
-              << "========================================\n";
+    std::cout << "--------------------------------------------------------\n"
+              << "ACCESOS PARA LOCALIZAR BLOQUES\n"
+              << "Accesos aleatorios simulados : " << total_access_ops_ << "\n"
+              << "Promedio de esas muestras    : ";
+    if (total_access_ops_ > 0) {
+        std::cout << avg_accesses << "\n";
+    } else {
+        std::cout << "N/A (la simulacion termino antes de los 30 s)\n";
+    }
+    std::cout << "Promedio exacto (todos los bloques de todos los archivos creados): "
+              << disk_.getTheoreticalAverageAccesses() << "\n"
+              << "========================================================\n";
 }
