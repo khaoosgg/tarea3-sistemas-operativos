@@ -6,7 +6,6 @@
 
 namespace {
 
-// Formatea la secuencia de bloques leidos; si es muy larga muestra inicio ... final.
 std::string formatPath(const std::vector<int>& path) {
     std::ostringstream out;
     const std::size_t n = path.size();
@@ -24,7 +23,7 @@ std::string formatPath(const std::vector<int>& path) {
     return out.str();
 }
 
-} // namespace
+} 
 
 Simulator::Simulator(Disk& disk, const SimulationConfig& config)
     : disk_(disk),

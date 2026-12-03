@@ -10,7 +10,6 @@ long long ceilDiv(long long numerator, long long denominator) {
     return (numerator + denominator - 1) / denominator;
 }
 
-// Convierte una lista de bloques en rangos compactos: {3,4,5,9,10} -> "3-5,9-10".
 std::string formatRanges(const std::vector<int>& blocks) {
     constexpr std::size_t MAX_RANGES = 12;
     std::ostringstream out;
@@ -38,7 +37,7 @@ std::string formatRanges(const std::vector<int>& blocks) {
     return out.str();
 }
 
-} // namespace
+} 
 
 Disk::Disk(const SimulationConfig& config)
     : config_(config),
@@ -67,7 +66,6 @@ CreateResult Disk::createFile(long long size_bytes) {
             break;
     }
 
-    // Registrar el costo de localizar cada uno de los bloques del archivo recien creado
     if (res.success) {
         const FileRecord& file = files_.back();
         access_cost_sum_ += accessCostSum(file);
@@ -76,10 +74,6 @@ CreateResult Disk::createFile(long long size_bytes) {
     return res;
 }
 
-// Suma de los accesos necesarios para llegar a CADA bloque logico del archivo:
-//  - Contigua: 1 acceso por bloque (direccion = inicio + k).
-//  - Enlazada: el bloque k exige recorrer k+1 bloques -> 1 + 2 + ... + n = n(n+1)/2.
-//  - Indexada: bloque indice i (0-based) + dato -> (i + 2) accesos por cada entrada de ese indice.
 long long Disk::accessCostSum(const FileRecord& file) const {
     const long long n = static_cast<long long>(file.data_blocks.size());
     switch (config_.mechanism) {
@@ -200,7 +194,6 @@ CreateResult Disk::allocateIndexed(long long size_bytes) {
     long long ptrs_per_index = max_ptrs_per_block;
 
     if (data_blocks_needed > max_ptrs_per_block) {
-        // Esquema de indices enlazados: reserva 1 puntero por bloque indice para el siguiente indice
         ptrs_per_index = max_ptrs_per_block - 1;
         index_blocks_needed = static_cast<int>(ceilDiv(data_blocks_needed, ptrs_per_index));
     }
@@ -221,7 +214,6 @@ CreateResult Disk::allocateIndexed(long long size_bytes) {
     file.data_blocks.assign(chosen.begin() + index_blocks_needed, chosen.end());
     file.start_block = file.index_blocks.front();
 
-    // Marcar bloques de datos
     for (int b : file.data_blocks) {
         Block& blk = blocks_[static_cast<std::size_t>(b)];
         blk.occupied = true;
@@ -231,7 +223,6 @@ CreateResult Disk::allocateIndexed(long long size_bytes) {
         blk.index_entries.clear();
     }
 
-    // Marcar y llenar bloques indice
     std::size_t data_cursor = 0;
     for (std::size_t i = 0; i < file.index_blocks.size(); ++i) {
         int idx_block = file.index_blocks[i];
@@ -457,9 +448,6 @@ int Disk::getLargestFreeContiguousRun() const {
     return best;
 }
 
-// Dispersion del espacio libre: (1 - mayor hueco / bloques libres) * 100.
-// 0% = todo el espacio libre esta en un solo hueco; cercano a 100% = muy fragmentado.
-// Se calcula para los 3 mecanismos para mantener un registro del estado del disco.
 double Disk::getFreeSpaceDispersionPercent() const {
     if (free_blocks_ == 0) {
         return 0.0;
@@ -468,9 +456,6 @@ double Disk::getFreeSpaceDispersionPercent() const {
     return (1.0 - (static_cast<double>(largest_hole) / static_cast<double>(free_blocks_))) * 100.0;
 }
 
-// Fragmentacion externa EFECTIVA: espacio libre que no se puede usar por no ser contiguo.
-// Solo la asignacion contigua la sufre; en enlazada e indexada cualquier bloque libre sirve,
-// por lo que la fragmentacion externa efectiva es 0% aunque el espacio libre este disperso.
 double Disk::getExternalFragmentationPercent() const {
     if (config_.mechanism != AllocationType::CONTIGUOUS) {
         return 0.0;
@@ -498,9 +483,9 @@ SpaceStats Disk::getSpaceStats() const {
         long long index_blocks = static_cast<long long>(f.index_blocks.size());
         long long overhead = 0;
         if (config_.mechanism == AllocationType::LINKED) {
-            overhead = data_blocks * POINTER_SIZE_BYTES;  // 4 bytes de puntero por bloque
+            overhead = data_blocks * POINTER_SIZE_BYTES;  
         } else if (config_.mechanism == AllocationType::INDEXED) {
-            overhead = index_blocks * block_size_bytes_;  // bloques indice completos
+            overhead = index_blocks * block_size_bytes_; 
         }
         long long allocated = (data_blocks + index_blocks) * block_size_bytes_;
         st.allocated_bytes += allocated;
@@ -511,8 +496,6 @@ SpaceStats Disk::getSpaceStats() const {
     return st;
 }
 
-// Promedio exacto de accesos para localizar un bloque, considerando TODOS los bloques
-// de TODOS los archivos creados durante la simulacion (no depende del azar de las muestras).
 double Disk::getTheoreticalAverageAccesses() const {
     if (access_blocks_counted_ == 0) {
         return 0.0;
@@ -559,7 +542,6 @@ char Disk::fileSymbol(int file_id) {
     return SYMBOLS[(file_id - 1) % COUNT];
 }
 
-// Describe los bloques que ocupa un archivo segun el mecanismo.
 std::string Disk::describeFileBlocks(int file_id) const {
     auto it = std::find_if(files_.begin(), files_.end(), [file_id](const FileRecord& f) {
         return f.id == file_id;
@@ -585,9 +567,6 @@ std::string Disk::describeFileBlocks(int file_id) const {
     return out.str();
 }
 
-// Mapa del disco: 64 celdas por fila. '.' = libre, '#' = bloque indice,
-// letra/digito = bloque de datos del archivo (A=#1, B=#2, ...; se repite cada 62).
-// Si hay mas de 1024 bloques, cada celda agrupa varios: '.' libre, 'o' parcial, 'X' lleno.
 void Disk::printDiskMap() const {
     constexpr int COLS = 64;
     constexpr int MAX_CELLS = 1024;
