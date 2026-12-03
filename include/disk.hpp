@@ -3,6 +3,7 @@
 
 #include "types.hpp"
 #include <cstddef>
+#include <string>
 #include <vector>
 
 class Disk {
@@ -30,6 +31,9 @@ public:
     const std::vector<FileRecord>& getActiveFiles() const;
 
     void printSummary() const;
+    void printDiskMap() const;
+    std::string describeFileBlocks(int file_id) const;
+    static char fileSymbol(int file_id);
 
 private:
     CreateResult allocateContiguous(long long size_bytes);

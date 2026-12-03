@@ -75,7 +75,10 @@ struct AccessResult {
     long long logical_byte = 0;
     int logical_block = 0;
     int physical_block = INVALID_BLOCK;
+    long long offset_in_block = 0;  // Byte dentro del bloque fisico
+    long long physical_byte = 0;    // Direccion absoluta en el disco: bloque * B + offset
     int accesses = 0;
+    std::vector<int> path;          // Bloques leidos en orden para llegar al dato
 };
 
 #endif // TYPES_HPP

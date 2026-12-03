@@ -1,7 +1,30 @@
 #include "../include/simulator.hpp"
 #include <iomanip>
 #include <iostream>
+#include <sstream>
 #include <thread>
+
+namespace {
+
+// Formatea la secuencia de bloques leidos; si es muy larga muestra inicio ... final.
+std::string formatPath(const std::vector<int>& path) {
+    std::ostringstream out;
+    const std::size_t n = path.size();
+    for (std::size_t i = 0; i < n; ++i) {
+        if (n > 12 && i == 5) {
+            out << " -> ... (" << (n - 8) << " bloques mas)";
+            i = n - 4;
+            continue;
+        }
+        if (i > 0) {
+            out << " -> ";
+        }
+        out << path[i];
+    }
+    return out.str();
+}
+
+} // namespace
 
 Simulator::Simulator(Disk& disk, const SimulationConfig& config)
     : disk_(disk),
@@ -94,6 +117,7 @@ void Simulator::creatorLoop() {
                       << " | Uso: " << std::setprecision(1) << disk_.getUtilizationPercent() << "%"
                       << " | Frag.Ext: " << disk_.getExternalFragmentationPercent() << "%"
                       << " | Huecos libres: " << disk_.getFreeHoleCount() << "\n"
+                      << "           " << disk_.describeFileBlocks(res.file_id) << "\n"
                       << std::flush;
         } else {
             running_ = false;
@@ -141,13 +165,14 @@ void Simulator::deleterLoop() {
                 recordFragmentationSample();
 
                 std::cout << "[t=" << std::setw(3) << t << "s] [ELIMINAR] "
-                          << "Archivo #" << res.file_id
+                          << "Archivo #" << res.file_id << " [" << Disk::fileSymbol(res.file_id) << "]"
                           << " | Bloques liberados: " << res.freed_blocks
                           << " | Libres: " << disk_.getFreeBlocks()
                           << " | Frag.Ext: " << std::fixed << std::setprecision(1)
                           << disk_.getExternalFragmentationPercent() << "%"
-                          << " | Huecos libres: " << disk_.getFreeHoleCount() << "\n"
-                          << std::flush;
+                          << " | Huecos libres: " << disk_.getFreeHoleCount() << "\n";
+                disk_.printDiskMap();
+                std::cout << std::flush;
             }
         } else {
             std::cout << "[t=" << std::setw(3) << t << "s] [ELIMINAR] "
@@ -184,12 +209,28 @@ void Simulator::accessorLoop() {
                 sum_access_cost_ += res.accesses;
 
                 std::cout << "[t=" << std::setw(3) << t << "s] [ACCESO]   "
-                          << "Archivo #" << res.file_id
+                          << "Archivo #" << res.file_id << " [" << Disk::fileSymbol(res.file_id) << "]"
                           << " | Pos. logica: byte " << res.logical_byte
                           << " (bloque logico " << res.logical_block << ")"
                           << " -> Bloque fisico: " << res.physical_block
+                          << " (offset " << res.offset_in_block
+                          << ", dir. fisica byte " << res.physical_byte << ")"
                           << " | Accesos: " << res.accesses << "\n"
-                          << std::flush;
+                          << "           ";
+                switch (disk_.getMechanism()) {
+                    case AllocationType::CONTIGUOUS:
+                        std::cout << "Calculo directo: inicio " << chosen.start_block
+                                  << " + bloque logico " << res.logical_block
+                                  << " = " << res.physical_block;
+                        break;
+                    case AllocationType::LINKED:
+                        std::cout << "Recorrido de la cadena: " << formatPath(res.path);
+                        break;
+                    case AllocationType::INDEXED:
+                        std::cout << "Bloques leidos (indice(s) -> dato): " << formatPath(res.path);
+                        break;
+                }
+                std::cout << "\n" << std::flush;
             }
         } else {
             std::cout << "[t=" << std::setw(3) << t << "s] [ACCESO]   "
@@ -218,6 +259,9 @@ void Simulator::printFinalStatistics() const {
     auto pct = [disk_bytes](long long bytes) {
         return disk_bytes > 0.0 ? static_cast<double>(bytes) * 100.0 / disk_bytes : 0.0;
     };
+
+    std::cout << "\nEstado final del disco:\n";
+    disk_.printDiskMap();
 
     std::cout << "\n========================================================\n"
               << "                 ESTADISTICAS FINALES\n"

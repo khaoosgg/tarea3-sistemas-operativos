@@ -1,11 +1,41 @@
 #include "../include/disk.hpp"
 #include <algorithm>
 #include <iostream>
+#include <iomanip>
+#include <sstream>
 
 namespace {
 
 long long ceilDiv(long long numerator, long long denominator) {
     return (numerator + denominator - 1) / denominator;
+}
+
+// Convierte una lista de bloques en rangos compactos: {3,4,5,9,10} -> "3-5,9-10".
+std::string formatRanges(const std::vector<int>& blocks) {
+    constexpr std::size_t MAX_RANGES = 12;
+    std::ostringstream out;
+    std::size_t ranges = 0;
+    std::size_t i = 0;
+    while (i < blocks.size()) {
+        std::size_t j = i;
+        while (j + 1 < blocks.size() && blocks[j + 1] == blocks[j] + 1) {
+            ++j;
+        }
+        if (ranges == MAX_RANGES) {
+            out << ",...";
+            break;
+        }
+        if (ranges > 0) {
+            out << ",";
+        }
+        out << blocks[i];
+        if (j > i) {
+            out << "-" << blocks[j];
+        }
+        ++ranges;
+        i = j + 1;
+    }
+    return out.str();
 }
 
 } // namespace
@@ -291,7 +321,9 @@ AccessResult Disk::accessFile(int file_id, long long logical_byte) const {
             int logical_block = static_cast<int>(logical_byte / block_size_bytes_);
             res.logical_block = logical_block;
             res.physical_block = file.start_block + logical_block;
-            res.accesses = 1;
+            res.offset_in_block = logical_byte % block_size_bytes_;
+            res.accesses = 1;  // Calculo directo: inicio + bloque logico
+            res.path.push_back(res.physical_block);
             res.success = true;
             break;
         }
@@ -300,14 +332,20 @@ AccessResult Disk::accessFile(int file_id, long long logical_byte) const {
             int logical_block = static_cast<int>(logical_byte / usable_bytes);
             res.logical_block = logical_block;
 
+            // Hay que leer cada bloque de la cadena para obtener el puntero al siguiente
             int curr = file.start_block;
             int accesses = 1;
+            res.path.push_back(curr);
             for (int step = 0; step < logical_block && curr != INVALID_BLOCK; ++step) {
                 curr = blocks_[static_cast<std::size_t>(curr)].next_block;
+                if (curr != INVALID_BLOCK) {
+                    res.path.push_back(curr);
+                }
                 ++accesses;
             }
             if (curr != INVALID_BLOCK) {
                 res.physical_block = curr;
+                res.offset_in_block = logical_byte % usable_bytes;
                 res.accesses = accesses;
                 res.success = true;
             }
@@ -323,12 +361,15 @@ AccessResult Disk::accessFile(int file_id, long long logical_byte) const {
 
             while (curr_idx != INVALID_BLOCK) {
                 ++accesses; // Lectura del bloque indice
+                res.path.push_back(curr_idx);
                 const Block& idx_blk = blocks_[static_cast<std::size_t>(curr_idx)];
                 int entries_count = static_cast<int>(idx_blk.index_entries.size());
 
                 if (remaining < entries_count) {
                     res.physical_block = idx_blk.index_entries[static_cast<std::size_t>(remaining)];
                     ++accesses; // Lectura del bloque de datos
+                    res.path.push_back(res.physical_block);
+                    res.offset_in_block = logical_byte % block_size_bytes_;
                     res.accesses = accesses;
                     res.success = true;
                     break;
@@ -341,6 +382,9 @@ AccessResult Disk::accessFile(int file_id, long long logical_byte) const {
         }
     }
 
+    if (res.success) {
+        res.physical_byte = static_cast<long long>(res.physical_block) * block_size_bytes_ + res.offset_in_block;
+    }
     return res;
 }
 
@@ -505,4 +549,83 @@ void Disk::printSummary() const {
         case AllocationType::INDEXED:    std::cout << "Indexada\n"; break;
     }
     std::cout << "===============================\n";
+}
+char Disk::fileSymbol(int file_id) {
+    static const char SYMBOLS[] = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789";
+    constexpr int COUNT = static_cast<int>(sizeof(SYMBOLS) - 1);
+    if (file_id < 1) {
+        return '?';
+    }
+    return SYMBOLS[(file_id - 1) % COUNT];
+}
+
+// Describe los bloques que ocupa un archivo segun el mecanismo.
+std::string Disk::describeFileBlocks(int file_id) const {
+    auto it = std::find_if(files_.begin(), files_.end(), [file_id](const FileRecord& f) {
+        return f.id == file_id;
+    });
+    if (it == files_.end()) {
+        return "";
+    }
+    std::ostringstream out;
+    out << "[" << fileSymbol(file_id) << "] ";
+    switch (config_.mechanism) {
+        case AllocationType::CONTIGUOUS:
+            out << "Bloques: " << formatRanges(it->data_blocks);
+            break;
+        case AllocationType::LINKED:
+            out << "Cadena (orden de enlace): " << formatRanges(it->data_blocks)
+                << " | ultimo bloque -> NULL";
+            break;
+        case AllocationType::INDEXED:
+            out << "Indice: " << formatRanges(it->index_blocks)
+                << " | Datos: " << formatRanges(it->data_blocks);
+            break;
+    }
+    return out.str();
+}
+
+// Mapa del disco: 64 celdas por fila. '.' = libre, '#' = bloque indice,
+// letra/digito = bloque de datos del archivo (A=#1, B=#2, ...; se repite cada 62).
+// Si hay mas de 1024 bloques, cada celda agrupa varios: '.' libre, 'o' parcial, 'X' lleno.
+void Disk::printDiskMap() const {
+    constexpr int COLS = 64;
+    constexpr int MAX_CELLS = 1024;
+    const int group = static_cast<int>(ceilDiv(total_blocks_, MAX_CELLS));
+    const int cells = static_cast<int>(ceilDiv(total_blocks_, group));
+
+    std::cout << "  Mapa del disco (" << total_blocks_ << " bloques";
+    if (group > 1) {
+        std::cout << ", 1 celda = " << group << " bloques: . libre | o parcial | X lleno";
+    } else {
+        std::cout << ": . libre | # indice | letra = archivo";
+    }
+    std::cout << ")\n";
+
+    for (int c = 0; c < cells; ++c) {
+        if (c % COLS == 0) {
+            std::cout << "  [" << std::setw(7) << (c * group) << "] ";
+        }
+        char ch = '.';
+        if (group == 1) {
+            const Block& b = blocks_[static_cast<std::size_t>(c)];
+            if (b.occupied) {
+                ch = b.is_index_block ? '#' : fileSymbol(b.file_id);
+            }
+        } else {
+            int first = c * group;
+            int last = std::min(total_blocks_, first + group);
+            int used = 0;
+            for (int i = first; i < last; ++i) {
+                if (blocks_[static_cast<std::size_t>(i)].occupied) {
+                    ++used;
+                }
+            }
+            ch = (used == 0) ? '.' : (used == last - first ? 'X' : 'o');
+        }
+        std::cout << ch;
+        if (c % COLS == COLS - 1 || c == cells - 1) {
+            std::cout << "\n";
+        }
+    }
 }
