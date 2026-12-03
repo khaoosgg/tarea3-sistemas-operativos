@@ -14,6 +14,12 @@ enum class AllocationType {
     INDEXED = 3
 };
 
+enum class FailReason {
+    NONE,
+    NO_SPACE,
+    EXTERNAL_FRAGMENTATION
+};
+
 struct SimulationConfig {
     long long disk_size_mb = 0;
     long long block_size_kb = 0;
@@ -26,16 +32,33 @@ struct Block {
     bool occupied = false;
     int file_id = NO_FILE;
     bool is_index_block = false;
-    int next_block = INVALID_BLOCK; // Usado en asignacion enlazada (o encadenamiento de indices)
+    int next_block = INVALID_BLOCK; // Siguiente bloque (enlazada o indice encadenado)
+    std::vector<int> index_entries; // Punteros a bloques de datos (solo si is_index_block)
 };
 
 struct FileRecord {
     int id = NO_FILE;
     long long size_bytes = 0;
-    int start_block = INVALID_BLOCK;     // Contigua: inicio | Enlazada: primer bloque | Indexada: bloque indice raiz
-    int contiguous_length = 0;           // Solo para asignacion contigua
-    std::vector<int> data_blocks;        // Seguimiento de bloques de datos asignados
-    std::vector<int> index_blocks;       // Seguimiento de bloques indice (solo en indexada)
+    int start_block = INVALID_BLOCK; // Contigua: inicio | Enlazada: cabeza | Indexada: indice raiz
+    int contiguous_length = 0;       // Solo para contigua
+    std::vector<int> data_blocks;    // Seguimiento de bloques de datos
+    std::vector<int> index_blocks;   // Seguimiento de bloques indice
+};
+
+struct CreateResult {
+    bool success = false;
+    int file_id = NO_FILE;
+    long long size_bytes = 0;
+    int data_blocks = 0;
+    int index_blocks = 0;
+    int start_block = INVALID_BLOCK;
+    FailReason fail_reason = FailReason::NONE;
+};
+
+struct DeleteResult {
+    bool success = false;
+    int file_id = NO_FILE;
+    int freed_blocks = 0;
 };
 
 struct AccessResult {
