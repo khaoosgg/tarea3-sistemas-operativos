@@ -1,9 +1,9 @@
-#include "disk.hpp"
-#include "types.hpp"
+#include "../include/disk.hpp"
+#include "../include/types.hpp"
 #include <iostream>
 #include <limits>
 #include <string>
-#include "simulator.hpp"
+#include "../include/simulator.hpp"
 
 namespace {
 

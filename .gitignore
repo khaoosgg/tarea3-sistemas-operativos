@@ -1,0 +1,4 @@
+# Binarios y objetos de compilacion
+simulador
+*.o
+*.d

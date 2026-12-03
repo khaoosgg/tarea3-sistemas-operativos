@@ -1,4 +1,4 @@
-#include "simulator.hpp"
+#include "../include/simulator.hpp"
 #include <iomanip>
 #include <iostream>
 #include <thread>
