@@ -3,6 +3,7 @@
 #include <iostream>
 #include <limits>
 #include <string>
+#include "simulator.hpp"
 
 namespace {
 
@@ -81,5 +82,8 @@ int main() {
     SimulationConfig config = readConfig();
     Disk disk(config);
     disk.printSummary();
+
+    Simulator simulator(disk, config);
+    simulator.run();
     return 0;
 }
