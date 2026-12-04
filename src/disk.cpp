@@ -313,7 +313,7 @@ AccessResult Disk::accessFile(int file_id, long long logical_byte) const {
             res.logical_block = logical_block;
             res.physical_block = file.start_block + logical_block;
             res.offset_in_block = logical_byte % block_size_bytes_;
-            res.accesses = 1;  // Calculo directo: inicio + bloque logico
+            res.accesses = 1;
             res.path.push_back(res.physical_block);
             res.success = true;
             break;
@@ -323,7 +323,6 @@ AccessResult Disk::accessFile(int file_id, long long logical_byte) const {
             int logical_block = static_cast<int>(logical_byte / usable_bytes);
             res.logical_block = logical_block;
 
-            // Hay que leer cada bloque de la cadena para obtener el puntero al siguiente
             int curr = file.start_block;
             int accesses = 1;
             res.path.push_back(curr);
@@ -351,14 +350,14 @@ AccessResult Disk::accessFile(int file_id, long long logical_byte) const {
             int accesses = 0;
 
             while (curr_idx != INVALID_BLOCK) {
-                ++accesses; // Lectura del bloque indice
+                ++accesses;
                 res.path.push_back(curr_idx);
                 const Block& idx_blk = blocks_[static_cast<std::size_t>(curr_idx)];
                 int entries_count = static_cast<int>(idx_blk.index_entries.size());
 
                 if (remaining < entries_count) {
                     res.physical_block = idx_blk.index_entries[static_cast<std::size_t>(remaining)];
-                    ++accesses; // Lectura del bloque de datos
+                    ++accesses;
                     res.path.push_back(res.physical_block);
                     res.offset_in_block = logical_byte % block_size_bytes_;
                     res.accesses = accesses;

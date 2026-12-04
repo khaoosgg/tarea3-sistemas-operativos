@@ -50,7 +50,6 @@ private:
     int free_blocks_;
     int next_file_id_;
 
-    // Acumulado del costo de localizar cada bloque de cada archivo creado
     long long access_cost_sum_;
     long long access_blocks_counted_;
 
@@ -58,4 +57,4 @@ private:
     std::vector<FileRecord> files_;
 };
 
-#endif // DISK_HPP
+#endif

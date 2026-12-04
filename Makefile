@@ -1,5 +1,3 @@
-# Simulador de asignacion de archivos - Tarea 3 Sistemas Operativos
-# Flags exigidas por la rubrica: -Wall -Wextra -std=c++17 -lpthread
 CXX      = g++
 CXXFLAGS = -Wall -Wextra -std=c++17 -Iinclude -MMD -MP
 LDFLAGS  = -lpthread
@@ -20,7 +18,6 @@ src/%.o: src/%.cpp
 clean:
 	rm -f $(OBJS) $(DEPS) $(TARGET)
 
-# Recompila automaticamente si cambia cualquier header incluido
 -include $(DEPS)
 
 .PHONY: all clean
